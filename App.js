@@ -6,14 +6,15 @@ export default function App() {
   const [area, setArea] = useState('');
   const [adult, setAdult] = useState(false);
   const [message, setMessage] = useState('');
+  const [screen, setScreen] = useState('Welcome');
 
   function handleContinue() {
     if (area.trim() === '') {
       setMessage('Please enter your area.');
     } else if (!adult) {
-      setMessage('Please confirm you are 18 or older.');
+      setMessage('Please confirm your age.');
     } else {
-      setMessage('Welcome to FinalXI, ' + area + ' player!');
+      setScreen('Discover');
     }
   }
 
@@ -23,30 +24,65 @@ export default function App() {
         Final<Text style={styles.highlight}>XI</Text>
       </Text>
 
-      <Text style={styles.slogan}>Your game. Your team.</Text>
+      {screen === 'Welcome' ? (
+        <View style={styles.content}>
+          <Text style={styles.text}>Your game. Your team.</Text>
 
-      <Text style={styles.description}>
-        Find, organise and join local football matches.
-      </Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter your area"
+            value={area}
+            onChangeText={setArea}
+          />
 
-      <TextInput
-        style={styles.input}
-        placeholder="Enter your area"
-        value={area}
-        onChangeText={setArea}
-      />
+          <Text style={styles.text}>I am 18 or older</Text>
+          <Switch value={adult} onValueChange={setAdult} />
 
-      <View style={styles.row}>
-        <Text style={styles.label}>I am 18 or older</Text>
-        <Switch value={adult} onValueChange={setAdult} />
-      </View>
+          <TouchableOpacity style={styles.button} onPress={handleContinue}>
+            <Text style={styles.text}>Continue</Text>
+          </TouchableOpacity>
 
-      <TouchableOpacity style={styles.button} onPress={handleContinue}>
-        <Text style={styles.buttonText}>Continue</Text>
-      </TouchableOpacity>
+          <Text style={styles.highlight}>{message}</Text>
+        </View>
+      ) : (
+        <>
+          <View style={styles.content}>
+            <Text style={styles.heading}>{screen}</Text>
 
-      <Text style={styles.message}>{message}</Text>
-      <Text style={styles.version}>Version 0.2</Text>
+            {screen === 'Discover' && (
+              <Text style={styles.text}>Find matches near {area}.</Text>
+            )}
+
+            {screen === 'My Games' && (
+              <Text style={styles.text}>Your bookings will appear here.</Text>
+            )}
+
+            {screen === 'Organise' && (
+              <Text style={styles.text}>Create and organise matches.</Text>
+            )}
+
+            {screen === 'Profile' && (
+              <Text style={styles.text}>Your area: {area}</Text>
+            )}
+          </View>
+
+          <View style={styles.nav}>
+            {['Discover', 'My Games', 'Organise', 'Profile'].map(tab => (
+              <TouchableOpacity
+                key={tab}
+                style={styles.tab}
+                onPress={() => setScreen(tab)}
+              >
+                <Text style={screen === tab ? styles.highlight : styles.text}>
+                  {tab}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
+
+      <Text style={styles.version}>Version 0.3</Text>
     </View>
   );
 }
@@ -55,62 +91,60 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#102A24',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 25,
+    padding: 20,
+    paddingTop: 50,
   },
   title: {
-    fontSize: 55,
+    fontSize: 45,
     fontWeight: 'bold',
     color: '#EFF4F0',
+    textAlign: 'center',
   },
   highlight: {
     color: '#D5F36B',
+    textAlign: 'center',
   },
-  slogan: {
-    fontSize: 22,
-    color: '#EFF4F0',
-    marginTop: 10,
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  description: {
+  heading: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#D5F36B',
+    marginBottom: 15,
+  },
+  text: {
     color: '#EFF4F0',
     textAlign: 'center',
-    marginVertical: 20,
   },
   input: {
     backgroundColor: '#EFF4F0',
     width: '100%',
     padding: 15,
     borderRadius: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
-    marginVertical: 15,
-  },
-  label: {
-    color: '#EFF4F0',
+    marginVertical: 20,
   },
   button: {
     backgroundColor: '#137547',
     padding: 15,
-    borderRadius: 8,
     width: '100%',
+    borderRadius: 8,
+    marginVertical: 15,
   },
-  buttonText: {
-    color: 'white',
-    fontWeight: 'bold',
-    textAlign: 'center',
+  nav: {
+    flexDirection: 'row',
+    backgroundColor: '#137547',
+    borderRadius: 10,
   },
-  message: {
-    color: '#D5F36B',
-    textAlign: 'center',
-    marginTop: 15,
+  tab: {
+    flex: 1,
+    paddingVertical: 16,
   },
   version: {
     color: '#D5F36B',
-    marginTop: 20,
+    textAlign: 'center',
+    marginTop: 15,
   },
 });
