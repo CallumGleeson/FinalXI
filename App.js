@@ -7,7 +7,7 @@ export default function App() {
   const [adult, setAdult] = useState(false);
   const [screen, setScreen] = useState('Welcome');
   const [message, setMessage] = useState('');
-  const [selectedMatch, setSelectedMatch] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
 
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
@@ -20,6 +20,8 @@ export default function App() {
     { id: 2, name: '5-a-side Football', location: 'Dublin', time: 'Wednesday 18:00', max: 10, price: 6, players: ['Alex', 'Tom', 'Daniel', 'Liam', 'Josh', 'Harry'] },
     { id: 3, name: '7-a-side Football', location: 'Castleknock', time: 'Friday 20:00', max: 14, price: 7, players: ['Sam', 'Joe', 'Max', 'Paul', 'Mark', 'Kyle', 'Evan', 'John', 'Aaron', 'David', 'Rob', 'Dean', 'Chris', 'Matt'] },
   ]);
+
+  const selectedMatch = matches.find(match => match.id === selectedId);
 
   function navigate(tab) {
     setMessage('');
@@ -71,6 +73,28 @@ export default function App() {
     navigate('Discover');
   }
 
+  function joinMatch() {
+    if (selectedMatch.players.includes('You')) {
+      setMessage('You have already joined this match.');
+      return;
+    }
+
+    if (selectedMatch.players.length >= selectedMatch.max) {
+      setMessage('This match is full.');
+      return;
+    }
+
+    setMatches(previous => previous.map(match =>
+      match.id === selectedId &&
+      !match.players.includes('You') &&
+      match.players.length < match.max
+        ? { ...match, players: [...match.players, 'You'] }
+        : match
+    ));
+
+    setMessage('You have successfully joined!');
+  }
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>
@@ -109,13 +133,13 @@ export default function App() {
                 <Text>Players: {match.players.length}/{match.max}</Text>
 
                 <Text style={styles.status}>
-                  {match.players.length === match.max
+                  {match.players.length >= match.max
                     ? 'Match Full'
                     : `${match.max - match.players.length} places available`}
                 </Text>
 
                 <TouchableOpacity style={styles.button} onPress={() => {
-                  setSelectedMatch(match);
+                  setSelectedId(match.id);
                   navigate('Details');
                 }}>
                   <Text style={styles.text}>View Match</Text>
@@ -133,13 +157,15 @@ export default function App() {
 
                 <Text style={styles.matchTitle}>Confirmed Players</Text>
 
-                {selectedMatch.players.length === 0 && (
-                  <Text>No players confirmed yet.</Text>
-                )}
-
                 {selectedMatch.players.map(player => (
                   <Text key={player} style={styles.player}>{player}</Text>
                 ))}
+
+                <TouchableOpacity style={styles.button} onPress={joinMatch}>
+                  <Text style={styles.text}>Join Match</Text>
+                </TouchableOpacity>
+
+                <Text style={styles.status}>{message}</Text>
 
                 <TouchableOpacity style={styles.button} onPress={() => navigate('Discover')}>
                   <Text style={styles.text}>Back to Matches</Text>
@@ -195,7 +221,7 @@ export default function App() {
         </>
       )}
 
-      <Text style={styles.version}>Version 0.6</Text>
+      <Text style={styles.version}>Version 0.7</Text>
     </View>
   );
 }
