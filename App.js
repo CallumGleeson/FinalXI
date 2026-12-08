@@ -1,6 +1,31 @@
 
 import React, { useState } from 'react';
 import { View, Text, TextInput, Switch, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { connectUser, getMatches, saveMatch } from './firebaseConfig.js';
+
+function Button({ title, onPress, cancel, disabled }) {
+  return (
+    <TouchableOpacity
+      disabled={disabled}
+      style={[cancel ? styles.cancelButton : styles.button,
+        disabled && { opacity: 0.5 }]}
+      onPress={onPress}>
+      <Text style={styles.text}>{title}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function Input({ placeholder, value, onChangeText, numeric }) {
+  return (
+    <TextInput
+      style={styles.input}
+      placeholder={placeholder}
+      value={value}
+      onChangeText={onChangeText}
+      keyboardType={numeric ? 'numeric' : 'default'}
+    />
+  );
+}
 
 export default function App() {
   const [area, setArea] = useState('');
@@ -8,6 +33,9 @@ export default function App() {
   const [screen, setScreen] = useState('Welcome');
   const [message, setMessage] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const [matches, setMatches] = useState([]);
+  const [user, setUser] = useState(null);
+  const [busy, setBusy] = useState(false);
 
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
@@ -15,19 +43,10 @@ export default function App() {
   const [max, setMax] = useState('');
   const [price, setPrice] = useState('');
 
-  const [matches, setMatches] = useState([
-    { id: 1, name: '6-a-side Football', location: 'Blanchardstown', time: 'Monday 19:00', max: 12, price: 5,
-      players: ['Jamie', 'Jack', 'Adam', 'Ryan', 'Luke', 'James', 'Ben', 'Sean'], waiting: [] },
-    { id: 2, name: '5-a-side Football', location: 'Dublin', time: 'Wednesday 18:00', max: 10, price: 6,
-      players: ['Alex', 'Tom', 'Daniel', 'Liam', 'Josh', 'Harry'], waiting: [] },
-    { id: 3, name: '7-a-side Football', location: 'Castleknock', time: 'Friday 20:00', max: 14, price: 7,
-      players: ['Sam', 'Joe', 'Max', 'Paul', 'Mark', 'Kyle', 'Evan', 'John', 'Aaron', 'David', 'Rob', 'Dean', 'Chris', 'Matt'], waiting: [] },
-  ]);
+  const selectedMatch = matches.find(m => m.id === selectedId);
 
-  const selectedMatch = matches.find(match => match.id === selectedId);
-
-  const bookings = matches.filter(match =>
-    match.players.includes('You') || match.waiting.includes('You')
+  const bookings = matches.filter(m =>
+    m.players.includes('You') || m.waiting.includes('You')
   );
 
   function navigate(tab) {
@@ -35,23 +54,78 @@ export default function App() {
     setScreen(tab);
   }
 
-  function handleContinue() {
+  async function loadMatches(account) {
+    const samples = await getMatches('/matches');
+
+    const saved = await getMatches(
+      `/users/${account.localId}/matches`,
+      account.idToken
+    );
+
+    const combined = [
+      ...samples.filter(m => !saved.some(s => s.id === m.id)),
+      ...saved,
+    ];
+
+    setMatches(combined);
+  }
+
+  async function handleContinue() {
     if (!area.trim()) {
       setMessage('Please enter your area.');
-    } else if (!adult) {
+      return;
+    }
+
+    if (!adult) {
       setMessage('Please confirm your age.');
-    } else {
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const account = user || await connectUser();
+      setUser(account);
+      await loadMatches(account);
       navigate('Discover');
+      setMessage('Connected to Firebase');
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
     }
   }
 
-  function createMatch() {
-    if (!name.trim() || !location.trim() || !time.trim() || !max.trim() || !price.trim()) {
+  async function updateMatch(match) {
+    setBusy(true);
+
+    try {
+      await saveMatch(user, match);
+
+      setMatches(previous => [
+        ...previous.filter(m => m.id !== match.id),
+        match,
+      ]);
+
+      setMessage('Saved to Firebase');
+      return true;
+    } catch (error) {
+      setMessage('Save failed: ' + error.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createMatch() {
+    if (!name.trim() || !location.trim() ||
+        !time.trim() || !max.trim() || !price.trim()) {
       setMessage('Please complete all fields.');
       return;
     }
 
-    if (!Number.isInteger(Number(max)) || Number(max) < 2 || Number(max) > 30) {
+    if (!Number.isInteger(Number(max)) ||
+        Number(max) < 2 || Number(max) > 30) {
       setMessage('Enter between 2 and 30 players.');
       return;
     }
@@ -61,8 +135,8 @@ export default function App() {
       return;
     }
 
-    const newMatch = {
-      id: Date.now(),
+    const match = {
+      id: Date.now().toString(),
       name: name.trim(),
       location: location.trim(),
       time: time.trim(),
@@ -72,53 +146,63 @@ export default function App() {
       waiting: [],
     };
 
-    setMatches(previous => [...previous, newMatch]);
-    setName('');
-    setLocation('');
-    setTime('');
-    setMax('');
-    setPrice('');
-    navigate('Discover');
+    if (await updateMatch(match)) {
+      setName('');
+      setLocation('');
+      setTime('');
+      setMax('');
+      setPrice('');
+      setScreen('Discover');
+    }
   }
 
-  function joinMatch() {
-    if (selectedMatch.players.includes('You') || selectedMatch.waiting.includes('You')) {
+  async function joinMatch() {
+    const match = selectedMatch;
+
+    if (!match) return;
+
+    if (match.players.includes('You') ||
+        match.waiting.includes('You')) {
       setMessage('You have already registered.');
       return;
     }
 
-    setMatches(previous => previous.map(match => {
-      if (match.id !== selectedId) return match;
+    const updated = match.players.length >= match.max
+      ? { ...match, waiting: [...match.waiting, 'You'] }
+      : { ...match, players: [...match.players, 'You'] };
 
-      if (match.players.includes('You') || match.waiting.includes('You')) {
-        return match;
-      }
-
-      if (match.players.length >= match.max) {
-        return { ...match, waiting: [...match.waiting, 'You'] };
-      }
-
-      return { ...match, players: [...match.players, 'You'] };
-    }));
-
-    setMessage('Registration updated.');
+    await updateMatch(updated);
   }
 
-  function cancelMatch(id, player) {
-    setMatches(previous => previous.map(match => {
-      if (match.id !== id) return match;
+  async function cancelMatch(match, player) {
+    const confirmed = match.players.includes(player);
+    const players = match.players.filter(p => p !== player);
+    const waiting = match.waiting.filter(p => p !== player);
 
-      const players = match.players.filter(p => p !== player);
-      const waiting = match.waiting.filter(p => p !== player);
+    if (confirmed && players.length < match.max &&
+        waiting.length > 0) {
+      players.push(waiting.shift());
+    }
 
-      if (players.length < match.max && waiting.length > 0) {
-        players.push(waiting.shift());
-      }
+    await updateMatch({ ...match, players, waiting });
+  }
 
-      return { ...match, players, waiting };
-    }));
+  async function reload() {
+    setBusy(true);
 
-    setMessage('Player removed. Match updated.');
+    try {
+      await loadMatches(user);
+      setMessage('Firebase matches reloaded');
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function viewMatch(match) {
+    setSelectedId(match.id);
+    navigate('Details');
   }
 
   return (
@@ -132,15 +216,14 @@ export default function App() {
           <Text style={styles.text}>Your game. Your team.</Text>
           <Text style={styles.text}>Find and organise local football matches.</Text>
 
-          <TextInput style={styles.input} placeholder="Enter your area"
+          <Input placeholder="Enter your area"
             value={area} onChangeText={setArea} />
 
           <Text style={styles.text}>I am 18 or older</Text>
           <Switch value={adult} onValueChange={setAdult} />
 
-          <TouchableOpacity style={styles.button} onPress={handleContinue}>
-            <Text style={styles.text}>Continue</Text>
-          </TouchableOpacity>
+          <Button title={busy ? 'Connecting...' : 'Continue'}
+            onPress={handleContinue} disabled={busy} />
 
           <Text style={styles.highlight}>{message}</Text>
         </View>
@@ -148,37 +231,43 @@ export default function App() {
         <>
           <Text style={styles.heading}>{screen}</Text>
 
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+          <ScrollView style={styles.list}
+            keyboardShouldPersistTaps="handled">
 
-            {screen === 'Discover' && matches.map(match => (
-              <View key={match.id} style={styles.card}>
-                <Text style={styles.matchTitle}>{match.name}</Text>
-                <Text>{match.location}</Text>
-                <Text>{match.time}</Text>
-                <Text>Price: €{match.price}</Text>
-                <Text>Players: {match.players.length}/{match.max}</Text>
-                <Text>Waiting list: {match.waiting.length}</Text>
+            <Text style={styles.highlight}>{message}</Text>
 
-                <Text style={styles.status}>
-                  {match.players.length >= match.max
-                    ? 'Full - Waiting list available'
-                    : `${match.max - match.players.length} places available`}
-                </Text>
+            {screen === 'Discover' && (
+              <View>
+                <Button title="Reload Firebase Matches"
+                  onPress={reload} disabled={busy} />
 
-                <TouchableOpacity style={styles.button} onPress={() => {
-                  setSelectedId(match.id);
-                  navigate('Details');
-                }}>
-                  <Text style={styles.text}>View Match</Text>
-                </TouchableOpacity>
+                {matches.map(match => (
+                  <View key={match.id} style={styles.card}>
+                    <Text style={styles.matchTitle}>{match.name}</Text>
+                    <Text>{match.location}</Text>
+                    <Text>{match.time}</Text>
+                    <Text>Price: €{match.price}</Text>
+                    <Text>Players: {match.players.length}/{match.max}</Text>
+                    <Text>Waiting list: {match.waiting.length}</Text>
+
+                    <Text style={styles.status}>
+                      {match.players.length >= match.max
+                        ? 'Full - Waiting list available'
+                        : `${match.max - match.players.length} places available`}
+                    </Text>
+
+                    <Button title="View Match"
+                      onPress={() => viewMatch(match)} />
+                  </View>
+                ))}
               </View>
-            ))}
+            )}
 
             {screen === 'Details' && selectedMatch && (
               <View style={styles.card}>
                 <Text style={styles.matchTitle}>{selectedMatch.name}</Text>
-                <Text>Location: {selectedMatch.location}</Text>
-                <Text>Time: {selectedMatch.time}</Text>
+                <Text>{selectedMatch.location}</Text>
+                <Text>{selectedMatch.time}</Text>
                 <Text>Price: €{selectedMatch.price}</Text>
                 <Text>Players: {selectedMatch.players.length}/{selectedMatch.max}</Text>
 
@@ -200,64 +289,51 @@ export default function App() {
                   </Text>
                 ))}
 
-                <TouchableOpacity style={styles.button} onPress={joinMatch}>
-                  <Text style={styles.text}>
-                    {selectedMatch.players.includes('You') ? 'Already Joined'
-                      : selectedMatch.waiting.includes('You') ? 'On Waiting List'
-                      : selectedMatch.players.length >= selectedMatch.max
-                      ? 'Join Waiting List' : 'Join Match'}
-                  </Text>
-                </TouchableOpacity>
-
-                {selectedMatch.players.includes('You') && (
-                  <Text style={styles.status}>Booking Confirmed</Text>
-                )}
-
-                {selectedMatch.waiting.includes('You') && (
-                  <Text style={styles.status}>You are on the waiting list.</Text>
-                )}
+                <Button
+                  title={
+                    selectedMatch.players.includes('You') ? 'Already Joined'
+                    : selectedMatch.waiting.includes('You') ? 'On Waiting List'
+                    : selectedMatch.players.length >= selectedMatch.max
+                    ? 'Join Waiting List' : 'Join Match'
+                  }
+                  onPress={joinMatch}
+                  disabled={busy}
+                />
 
                 {selectedMatch.waiting.length > 0 &&
-                  selectedMatch.players.some(player => player !== 'You') && (
-                  <TouchableOpacity style={styles.cancelButton}
+                  selectedMatch.players.some(p => p !== 'You') && (
+                  <Button title="Simulate Player Cancellation"
+                    cancel disabled={busy}
                     onPress={() => cancelMatch(
-                      selectedId,
-                      selectedMatch.players.find(player => player !== 'You')
-                    )}>
-                    <Text style={styles.text}>Simulate Player Cancellation</Text>
-                  </TouchableOpacity>
+                      selectedMatch,
+                      selectedMatch.players.find(p => p !== 'You')
+                    )} />
                 )}
 
-                <Text style={styles.status}>{message}</Text>
-
-                <TouchableOpacity style={styles.button} onPress={() => navigate('Discover')}>
-                  <Text style={styles.text}>Back to Matches</Text>
-                </TouchableOpacity>
+                <Button title="Back to Matches"
+                  onPress={() => navigate('Discover')} />
               </View>
             )}
 
             {screen === 'Organise' && (
               <View>
-                <TextInput style={styles.input} placeholder="Match name"
+                <Input placeholder="Match name"
                   value={name} onChangeText={setName} />
 
-                <TextInput style={styles.input} placeholder="Location"
+                <Input placeholder="Location"
                   value={location} onChangeText={setLocation} />
 
-                <TextInput style={styles.input} placeholder="Date and time"
+                <Input placeholder="Date and time"
                   value={time} onChangeText={setTime} />
 
-                <TextInput style={styles.input} placeholder="Maximum players"
-                  keyboardType="numeric" value={max} onChangeText={setMax} />
+                <Input placeholder="Maximum players" numeric
+                  value={max} onChangeText={setMax} />
 
-                <TextInput style={styles.input} placeholder="Price per player (€)"
-                  keyboardType="numeric" value={price} onChangeText={setPrice} />
+                <Input placeholder="Price per player (€)" numeric
+                  value={price} onChangeText={setPrice} />
 
-                <TouchableOpacity style={styles.button} onPress={createMatch}>
-                  <Text style={styles.text}>Create Match</Text>
-                </TouchableOpacity>
-
-                <Text style={styles.highlight}>{message}</Text>
+                <Button title={busy ? 'Saving...' : 'Create Match'}
+                  onPress={createMatch} disabled={busy} />
               </View>
             )}
 
@@ -280,19 +356,20 @@ export default function App() {
                         : `Waiting List - Position ${match.waiting.indexOf('You') + 1}`}
                     </Text>
 
-                    <TouchableOpacity style={styles.cancelButton}
-                      onPress={() => cancelMatch(match.id, 'You')}>
-                      <Text style={styles.text}>Cancel Booking</Text>
-                    </TouchableOpacity>
+                    <Button title="Cancel Booking" cancel
+                      disabled={busy}
+                      onPress={() => cancelMatch(match, 'You')} />
                   </View>
                 ))}
-
-                <Text style={styles.highlight}>{message}</Text>
               </View>
             )}
 
             {screen === 'Profile' && (
-              <Text style={styles.text}>Your area: {area}</Text>
+              <View>
+                <Text style={styles.text}>Your area: {area}</Text>
+                <Text style={styles.highlight}>Firebase user connected</Text>
+                <Text style={styles.text}>Demonstration account</Text>
+              </View>
             )}
 
           </ScrollView>
@@ -310,7 +387,7 @@ export default function App() {
         </>
       )}
 
-      <Text style={styles.version}>Version 0.9</Text>
+      <Text style={styles.version}>Version 0.11</Text>
     </View>
   );
 }
