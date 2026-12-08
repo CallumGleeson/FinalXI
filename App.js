@@ -22,6 +22,7 @@ export default function App() {
   ]);
 
   const selectedMatch = matches.find(match => match.id === selectedId);
+  const bookings = matches.filter(match => match.players.includes('You'));
 
   function navigate(tab) {
     setMessage('');
@@ -93,6 +94,15 @@ export default function App() {
     ));
 
     setMessage('You have successfully joined!');
+  }
+
+  function cancelMatch(id) {
+    setMatches(previous => previous.map(match =>
+      match.id === id
+        ? { ...match, players: match.players.filter(player => player !== 'You') }
+        : match
+    ));
+    setMessage('Booking cancelled.');
   }
 
   return (
@@ -199,7 +209,28 @@ export default function App() {
             )}
 
             {screen === 'My Games' && (
-              <Text style={styles.text}>Your bookings will appear here.</Text>
+              <View>
+                {bookings.length === 0 && (
+                  <Text style={styles.text}>You have no bookings.</Text>
+                )}
+
+                {bookings.map(match => (
+                  <View key={match.id} style={styles.card}>
+                    <Text style={styles.matchTitle}>{match.name}</Text>
+                    <Text>{match.location}</Text>
+                    <Text>{match.time}</Text>
+                    <Text>Price: €{match.price}</Text>
+                    <Text style={styles.status}>Booking Confirmed</Text>
+
+                    <TouchableOpacity style={styles.cancelButton}
+                      onPress={() => cancelMatch(match.id)}>
+                      <Text style={styles.text}>Cancel Booking</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+
+                <Text style={styles.highlight}>{message}</Text>
+              </View>
             )}
 
             {screen === 'Profile' && (
@@ -221,7 +252,7 @@ export default function App() {
         </>
       )}
 
-      <Text style={styles.version}>Version 0.7</Text>
+      <Text style={styles.version}>Version 0.8</Text>
     </View>
   );
 }
@@ -235,6 +266,7 @@ const styles = StyleSheet.create({
   text: { color: '#EFF4F0', textAlign: 'center' },
   input: { backgroundColor: '#EFF4F0', width: '100%', padding: 15, borderRadius: 8, marginVertical: 8 },
   button: { backgroundColor: '#137547', padding: 15, borderRadius: 8, marginVertical: 10, width: '100%' },
+  cancelButton: { backgroundColor: '#B3261E', padding: 15, borderRadius: 8, marginTop: 15 },
   list: { flex: 1 },
   card: { backgroundColor: '#EFF4F0', padding: 15, borderRadius: 10, marginBottom: 15 },
   matchTitle: { fontSize: 20, fontWeight: 'bold', color: '#102A24', marginVertical: 10 },
