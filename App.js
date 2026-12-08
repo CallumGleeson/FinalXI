@@ -16,13 +16,19 @@ export default function App() {
   const [price, setPrice] = useState('');
 
   const [matches, setMatches] = useState([
-    { id: 1, name: '6-a-side Football', location: 'Blanchardstown', time: 'Monday 19:00', max: 12, price: 5, players: ['Jamie', 'Jack', 'Adam', 'Ryan', 'Luke', 'James', 'Ben', 'Sean'] },
-    { id: 2, name: '5-a-side Football', location: 'Dublin', time: 'Wednesday 18:00', max: 10, price: 6, players: ['Alex', 'Tom', 'Daniel', 'Liam', 'Josh', 'Harry'] },
-    { id: 3, name: '7-a-side Football', location: 'Castleknock', time: 'Friday 20:00', max: 14, price: 7, players: ['Sam', 'Joe', 'Max', 'Paul', 'Mark', 'Kyle', 'Evan', 'John', 'Aaron', 'David', 'Rob', 'Dean', 'Chris', 'Matt'] },
+    { id: 1, name: '6-a-side Football', location: 'Blanchardstown', time: 'Monday 19:00', max: 12, price: 5,
+      players: ['Jamie', 'Jack', 'Adam', 'Ryan', 'Luke', 'James', 'Ben', 'Sean'], waiting: [] },
+    { id: 2, name: '5-a-side Football', location: 'Dublin', time: 'Wednesday 18:00', max: 10, price: 6,
+      players: ['Alex', 'Tom', 'Daniel', 'Liam', 'Josh', 'Harry'], waiting: [] },
+    { id: 3, name: '7-a-side Football', location: 'Castleknock', time: 'Friday 20:00', max: 14, price: 7,
+      players: ['Sam', 'Joe', 'Max', 'Paul', 'Mark', 'Kyle', 'Evan', 'John', 'Aaron', 'David', 'Rob', 'Dean', 'Chris', 'Matt'], waiting: [] },
   ]);
 
   const selectedMatch = matches.find(match => match.id === selectedId);
-  const bookings = matches.filter(match => match.players.includes('You'));
+
+  const bookings = matches.filter(match =>
+    match.players.includes('You') || match.waiting.includes('You')
+  );
 
   function navigate(tab) {
     setMessage('');
@@ -63,9 +69,10 @@ export default function App() {
       max: Number(max),
       price: Number(price),
       players: [],
+      waiting: [],
     };
 
-    setMatches([...matches, newMatch]);
+    setMatches(previous => [...previous, newMatch]);
     setName('');
     setLocation('');
     setTime('');
@@ -75,34 +82,43 @@ export default function App() {
   }
 
   function joinMatch() {
-    if (selectedMatch.players.includes('You')) {
-      setMessage('You have already joined this match.');
+    if (selectedMatch.players.includes('You') || selectedMatch.waiting.includes('You')) {
+      setMessage('You have already registered.');
       return;
     }
 
-    if (selectedMatch.players.length >= selectedMatch.max) {
-      setMessage('This match is full.');
-      return;
-    }
+    setMatches(previous => previous.map(match => {
+      if (match.id !== selectedId) return match;
 
-    setMatches(previous => previous.map(match =>
-      match.id === selectedId &&
-      !match.players.includes('You') &&
-      match.players.length < match.max
-        ? { ...match, players: [...match.players, 'You'] }
-        : match
-    ));
+      if (match.players.includes('You') || match.waiting.includes('You')) {
+        return match;
+      }
 
-    setMessage('You have successfully joined!');
+      if (match.players.length >= match.max) {
+        return { ...match, waiting: [...match.waiting, 'You'] };
+      }
+
+      return { ...match, players: [...match.players, 'You'] };
+    }));
+
+    setMessage('Registration updated.');
   }
 
-  function cancelMatch(id) {
-    setMatches(previous => previous.map(match =>
-      match.id === id
-        ? { ...match, players: match.players.filter(player => player !== 'You') }
-        : match
-    ));
-    setMessage('Booking cancelled.');
+  function cancelMatch(id, player) {
+    setMatches(previous => previous.map(match => {
+      if (match.id !== id) return match;
+
+      const players = match.players.filter(p => p !== player);
+      const waiting = match.waiting.filter(p => p !== player);
+
+      if (players.length < match.max && waiting.length > 0) {
+        players.push(waiting.shift());
+      }
+
+      return { ...match, players, waiting };
+    }));
+
+    setMessage('Player removed. Match updated.');
   }
 
   return (
@@ -141,10 +157,11 @@ export default function App() {
                 <Text>{match.time}</Text>
                 <Text>Price: €{match.price}</Text>
                 <Text>Players: {match.players.length}/{match.max}</Text>
+                <Text>Waiting list: {match.waiting.length}</Text>
 
                 <Text style={styles.status}>
                   {match.players.length >= match.max
-                    ? 'Match Full'
+                    ? 'Full - Waiting list available'
                     : `${match.max - match.players.length} places available`}
                 </Text>
 
@@ -171,9 +188,45 @@ export default function App() {
                   <Text key={player} style={styles.player}>{player}</Text>
                 ))}
 
+                <Text style={styles.matchTitle}>Waiting List</Text>
+
+                {selectedMatch.waiting.length === 0 && (
+                  <Text>No players waiting.</Text>
+                )}
+
+                {selectedMatch.waiting.map((player, index) => (
+                  <Text key={player} style={styles.player}>
+                    {index + 1}. {player}
+                  </Text>
+                ))}
+
                 <TouchableOpacity style={styles.button} onPress={joinMatch}>
-                  <Text style={styles.text}>Join Match</Text>
+                  <Text style={styles.text}>
+                    {selectedMatch.players.includes('You') ? 'Already Joined'
+                      : selectedMatch.waiting.includes('You') ? 'On Waiting List'
+                      : selectedMatch.players.length >= selectedMatch.max
+                      ? 'Join Waiting List' : 'Join Match'}
+                  </Text>
                 </TouchableOpacity>
+
+                {selectedMatch.players.includes('You') && (
+                  <Text style={styles.status}>Booking Confirmed</Text>
+                )}
+
+                {selectedMatch.waiting.includes('You') && (
+                  <Text style={styles.status}>You are on the waiting list.</Text>
+                )}
+
+                {selectedMatch.waiting.length > 0 &&
+                  selectedMatch.players.some(player => player !== 'You') && (
+                  <TouchableOpacity style={styles.cancelButton}
+                    onPress={() => cancelMatch(
+                      selectedId,
+                      selectedMatch.players.find(player => player !== 'You')
+                    )}>
+                    <Text style={styles.text}>Simulate Player Cancellation</Text>
+                  </TouchableOpacity>
+                )}
 
                 <Text style={styles.status}>{message}</Text>
 
@@ -220,10 +273,15 @@ export default function App() {
                     <Text>{match.location}</Text>
                     <Text>{match.time}</Text>
                     <Text>Price: €{match.price}</Text>
-                    <Text style={styles.status}>Booking Confirmed</Text>
+
+                    <Text style={styles.status}>
+                      {match.players.includes('You')
+                        ? 'Booking Confirmed'
+                        : `Waiting List - Position ${match.waiting.indexOf('You') + 1}`}
+                    </Text>
 
                     <TouchableOpacity style={styles.cancelButton}
-                      onPress={() => cancelMatch(match.id)}>
+                      onPress={() => cancelMatch(match.id, 'You')}>
                       <Text style={styles.text}>Cancel Booking</Text>
                     </TouchableOpacity>
                   </View>
@@ -252,7 +310,7 @@ export default function App() {
         </>
       )}
 
-      <Text style={styles.version}>Version 0.8</Text>
+      <Text style={styles.version}>Version 0.9</Text>
     </View>
   );
 }
