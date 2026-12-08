@@ -1,7 +1,6 @@
-
 import React, { useState } from 'react';
 import { View, Text, TextInput, Switch, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
-import { connectUser, getMatches, saveMatch } from './firebaseConfig.js';
+import { connectUser, getMatches, saveMatch, getProfile, saveProfile } from './firebaseConfig.js';
 
 function Button({ title, onPress, cancel, disabled }) {
   return (
@@ -29,12 +28,12 @@ function Input({ placeholder, value, onChangeText, numeric }) {
 
 export default function App() {
   const [area, setArea] = useState('');
+  const [playerName, setPlayerName] = useState('');
   const [adult, setAdult] = useState(false);
   const [screen, setScreen] = useState('Welcome');
   const [message, setMessage] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [matches, setMatches] = useState([]);
-  const [user, setUser] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const [name, setName] = useState('');
@@ -54,40 +53,41 @@ export default function App() {
     setScreen(tab);
   }
 
-  async function loadMatches(account) {
+  async function loadMatches(user) {
     const samples = await getMatches('/matches');
 
     const saved = await getMatches(
-      `/users/${account.localId}/matches`,
-      account.idToken
+      `/users/${user.localId}/matches`,
+      user.idToken
     );
 
-    const combined = [
+    setMatches([
       ...samples.filter(m => !saved.some(s => s.id === m.id)),
       ...saved,
-    ];
-
-    setMatches(combined);
+    ]);
   }
 
   async function handleContinue() {
-    if (!area.trim()) {
-      setMessage('Please enter your area.');
-      return;
-    }
-
-    if (!adult) {
-      setMessage('Please confirm your age.');
+    if (!area.trim() || !adult) {
+      setMessage('Enter your area and confirm your age.');
       return;
     }
 
     setBusy(true);
 
     try {
-      const account = user || await connectUser();
-      setUser(account);
-      await loadMatches(account);
-      navigate('Discover');
+      const user = await connectUser();
+      const profile = await getProfile(user);
+
+      if (profile) {
+        setPlayerName(profile.name);
+        setArea(profile.area || area);
+      } else {
+        await saveProfile(user, '', area.trim());
+      }
+
+      await loadMatches(user);
+      setScreen('Discover');
       setMessage('Connected to Firebase');
     } catch (error) {
       setMessage(error.message);
@@ -100,6 +100,7 @@ export default function App() {
     setBusy(true);
 
     try {
+      const user = await connectUser();
       await saveMatch(user, match);
 
       setMatches(previous => [
@@ -191,8 +192,34 @@ export default function App() {
     setBusy(true);
 
     try {
+      const user = await connectUser();
       await loadMatches(user);
       setMessage('Firebase matches reloaded');
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateProfile() {
+    if (!playerName.trim() || !area.trim()) {
+      setMessage('Please enter your name and area.');
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const user = await connectUser();
+
+      await saveProfile(
+        user,
+        playerName.trim(),
+        area.trim()
+      );
+
+      setMessage('Profile saved successfully');
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -203,6 +230,12 @@ export default function App() {
   function viewMatch(match) {
     setSelectedId(match.id);
     navigate('Details');
+  }
+
+  function displayName(player) {
+    return player === 'You' && playerName
+      ? playerName + ' (You)'
+      : player;
   }
 
   return (
@@ -257,7 +290,7 @@ export default function App() {
                     </Text>
 
                     <Button title="View Match"
-                      onPress={() => viewMatch(match)} />
+                      onPress={() => viewMatch(match)} disabled={busy} />
                   </View>
                 ))}
               </View>
@@ -274,7 +307,9 @@ export default function App() {
                 <Text style={styles.matchTitle}>Confirmed Players</Text>
 
                 {selectedMatch.players.map(player => (
-                  <Text key={player} style={styles.player}>{player}</Text>
+                  <Text key={player} style={styles.player}>
+                    {displayName(player)}
+                  </Text>
                 ))}
 
                 <Text style={styles.matchTitle}>Waiting List</Text>
@@ -285,7 +320,7 @@ export default function App() {
 
                 {selectedMatch.waiting.map((player, index) => (
                   <Text key={player} style={styles.player}>
-                    {index + 1}. {player}
+                    {index + 1}. {displayName(player)}
                   </Text>
                 ))}
 
@@ -311,7 +346,7 @@ export default function App() {
                 )}
 
                 <Button title="Back to Matches"
-                  onPress={() => navigate('Discover')} />
+                  onPress={() => navigate('Discover')} disabled={busy} />
               </View>
             )}
 
@@ -366,9 +401,38 @@ export default function App() {
 
             {screen === 'Profile' && (
               <View>
-                <Text style={styles.text}>Your area: {area}</Text>
-                <Text style={styles.highlight}>Firebase user connected</Text>
-                <Text style={styles.text}>Demonstration account</Text>
+                <View style={styles.card}>
+                  <Text style={styles.avatar}>
+                    {playerName.charAt(0).toUpperCase() || 'U'}
+                  </Text>
+
+                  <Text style={styles.matchTitle}>
+                    {playerName || 'FinalXI Player'}
+                  </Text>
+
+                  <Text>Confirmed bookings: {
+                    matches.filter(m => m.players.includes('You')).length
+                  }</Text>
+
+                  <Text>Waiting lists: {
+                    matches.filter(m => m.waiting.includes('You')).length
+                  }</Text>
+
+                  <Text style={styles.status}>Firebase account connected</Text>
+                </View>
+
+                <Text style={styles.text}>Your name</Text>
+
+                <Input placeholder="Enter your name"
+                  value={playerName} onChangeText={setPlayerName} />
+
+                <Text style={styles.text}>Your area</Text>
+
+                <Input placeholder="Enter your area"
+                  value={area} onChangeText={setArea} />
+
+                <Button title={busy ? 'Saving...' : 'Save Profile'}
+                  onPress={updateProfile} disabled={busy} />
               </View>
             )}
 
@@ -377,7 +441,7 @@ export default function App() {
           <View style={styles.nav}>
             {['Discover', 'My Games', 'Organise', 'Profile'].map(tab => (
               <TouchableOpacity key={tab} style={styles.tab}
-                onPress={() => navigate(tab)}>
+                disabled={busy} onPress={() => navigate(tab)}>
                 <Text style={screen === tab ? styles.highlight : styles.text}>
                   {tab}
                 </Text>
@@ -387,7 +451,7 @@ export default function App() {
         </>
       )}
 
-      <Text style={styles.version}>Version 0.11</Text>
+      <Text style={styles.version}>Version 0.12</Text>
     </View>
   );
 }
@@ -407,6 +471,7 @@ const styles = StyleSheet.create({
   matchTitle: { fontSize: 20, fontWeight: 'bold', color: '#102A24', marginVertical: 10 },
   status: { color: '#137547', fontWeight: 'bold', marginTop: 10 },
   player: { padding: 10, borderBottomWidth: 1, borderColor: '#CCCCCC' },
+  avatar: { backgroundColor: '#137547', color: '#D5F36B', fontSize: 35, fontWeight: 'bold', width: 70, height: 70, textAlign: 'center', textAlignVertical: 'center', lineHeight: 70, borderRadius: 35, alignSelf: 'center' },
   nav: { flexDirection: 'row', backgroundColor: '#137547', borderRadius: 10 },
   tab: { flex: 1, paddingVertical: 16 },
   version: { color: '#D5F36B', textAlign: 'center', marginTop: 15 },
